@@ -1,0 +1,977 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, maximum-scale=1.0">
+<title>parabeins</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap');
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+  background: #0a0a0a; overflow: hidden;
+  touch-action: manipulation;
+  -webkit-user-select: none; user-select: none;
+  font-family: 'Press Start 2P', monospace;
+}
+canvas {
+  display: block; width: 100vw; height: 100vh;
+  image-rendering: pixelated; image-rendering: crisp-edges;
+}
+#flash {
+  position: fixed; inset: 0; background: #fff;
+  opacity: 0; pointer-events: none; z-index: 100;
+}
+#flash.active { opacity: 1; }
+#textBox {
+  position: fixed; bottom: 0; left: 0; right: 0;
+  background: rgba(0,0,0,0.94);
+  border-top: 4px solid #f0c040;
+  padding: 14px 16px 56px; z-index: 50; display: none;
+  max-height: 45vh; overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+#textBox .speaker { color: #f0c040; font-size: 10px; margin-bottom: 8px; text-shadow: 1px 1px 0 #000; }
+#textBox .dialogue { color: #fff; font-size: 9px; line-height: 1.8; text-shadow: 1px 1px 0 #111; min-height: 60px; word-wrap: break-word; }
+#textBox .indicator { position: absolute; bottom: 14px; right: 18px; color: #f0c040; font-size: 10px; animation: blink .7s infinite; }
+@keyframes blink { 0%,100%{opacity:1} 50%{opacity:0} }
+#captureBtn {
+  position: fixed; bottom: 28px; left: 50%; transform: translateX(-50%);
+  z-index: 60; display: none; cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+#captureBtn .bo {
+  width: 72px; height: 72px; border-radius: 50%; border: 4px solid #fff;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(255,255,255,0.1); box-shadow: 0 0 20px rgba(255,255,255,0.2);
+  transition: transform .1s;
+}
+#captureBtn:active .bo { transform: scale(0.9); }
+#captureBtn .bi {
+  width: 56px; height: 56px; border-radius: 50%; background: #e63946;
+  box-shadow: inset 0 -3px 6px rgba(0,0,0,0.3), 0 0 15px rgba(230,57,70,0.5);
+}
+#nextBtn {
+  position: fixed; bottom: 20px; right: 20px; z-index: 60; display: none;
+  background: #f0c040; color: #000; border: none; padding: 10px 18px;
+  font-family: 'Press Start 2P', monospace; font-size: 8px;
+  cursor: pointer; border-radius: 4px; box-shadow: 0 3px 0 #b8942e;
+}
+#nextBtn:active { transform: translateY(2px); box-shadow: 0 1px 0 #b8942e; }
+#startScreen {
+  position: fixed; inset: 0; background: #0a0a0a; z-index: 200;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 24px;
+}
+#startScreen h1 { color: #f0c040; font-size: 14px; text-align: center; line-height: 2; text-shadow: 2px 2px 0 #000; padding: 0 20px; }
+#startScreen .sub { color: #aaa; font-size: 8px; text-align: center; line-height: 2; padding: 0 30px; }
+#startBtn {
+  background: #e63946; color: #fff; border: none; padding: 16px 32px;
+  font-family: 'Press Start 2P', monospace; font-size: 10px;
+  cursor: pointer; border-radius: 6px; box-shadow: 0 4px 0 #a52835;
+  margin-top: 20px; animation: pulse 1.5s infinite;
+}
+@keyframes pulse { 0%,100%{transform:scale(1)} 50%{transform:scale(1.05)} }
+#startBtn:active { transform: translateY(3px) scale(1); box-shadow: 0 1px 0 #a52835; }
+</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+<div id="flash"></div>
+<div id="startScreen">
+  <h1>📸 INTERCOM<br></h1>
+  <div class="sub">um tribute a voce [ tenta relevar a estetica da personagem, tentei faze por codigo voce D: ] </div>
+  <button id="startBtn">▶ INICIAR</button>
+</div>
+<div id="captureBtn" style="display:none"><div class="bo"><div class="bi"></div></div></div>
+<div id="textBox"><div class="speaker"></div><div class="dialogue"></div><div class="indicator">▼</div></div>
+<button id="nextBtn">PRÓXIMO ▶</button>
+<audio id="bgMusic" loop preload="auto"><source src="music.mp3" type="audio/mpeg"></audio>
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const GW = 240, GH = 400;
+
+function resize() {
+  canvas.width = GW; canvas.height = GH;
+  canvas.style.width = innerWidth + 'px';
+  canvas.style.height = innerHeight + 'px';
+}
+resize();
+addEventListener('resize', resize);
+
+// ===================== PALETTE =====================
+const SK  = '#c89060';   // skin base
+const SKL = '#daa878';   // skin light
+const SKH = '#e8c098';   // skin highlight
+const SKS = '#a87048';   // skin shadow
+const SKD = '#885838';   // skin dark
+const HR  = '#0c0604';   // hair darkest
+const HRM = '#1c1008';   // hair medium
+const HRH = '#302018';   // hair highlight
+const HRS = '#483828';   // hair shine
+const OL  = '#080404';   // outline
+const SH  = '#0e0e1e';   // shirt
+const SHL = '#181830';   // shirt light
+const SHA = '#222240';   // shirt accent
+const PN  = '#0c0c18';   // pants
+const PNL = '#141428';   // pants light
+const EW  = '#f0ece4';   // eye white
+const EP  = '#100804';   // eye pupil
+const EH  = '#ffffff';   // eye highlight
+const GF  = '#404050';   // glasses frame
+const GFL = '#585868';   // glasses light
+const LP  = '#b85868';   // lips
+const LPD = '#984850';   // lips dark
+const BL  = '#d09080';   // blush
+const LY  = '#c0c0c8';   // lanyard
+const LYD = '#909098';   // lanyard dark
+const BD  = '#6848a0';   // badge purple
+const BDL = '#8868c0';   // badge light
+const BDW = '#f0f0f0';   // badge text
+const GO  = '#e8b830';   // gold
+const GOL = '#f8d860';   // gold light
+const GOS = '#b88818';   // gold shadow
+const GOD = '#907010';   // gold dark
+const GOH = '#fff8a0';   // gold highlight
+const TM  = '#601818';   // trophy maroon
+const TML = '#802828';   // trophy maroon light
+const TMD = '#401010';   // trophy maroon dark
+const SHO = '#0a0a10';   // shoe
+const SHOL= '#181820';   // shoe light
+const WT  = '#f8f0e0';   // teeth white
+const RD  = '#d02838';   // red (hearts)
+
+// ===================== ANIMATION =====================
+let t = 0, blinkT = 0, isB = false, nextB = 150, bob = 0;
+
+function tick() {
+  t++;
+  bob = Math.sin(t * 0.05) * 1.0;
+  blinkT++;
+  if (!isB && blinkT >= nextB) { isB = true; blinkT = 0; }
+  if (isB && blinkT >= 6) { isB = false; blinkT = 0; nextB = 120 + (Math.random()*160)|0; }
+}
+
+// ===================== DRAW HELPERS =====================
+// All coordinates are in canvas pixels (0-240 x 0-400)
+function px(x,y,c) { ctx.fillStyle=c; ctx.fillRect(x|0,y|0,1,1); }
+function hl(x,y,l,c) { ctx.fillStyle=c; ctx.fillRect(x|0,y|0,l,1); }
+function vl(x,y,l,c) { ctx.fillStyle=c; ctx.fillRect(x|0,y|0,1,l); }
+function bk(x,y,w,h,c) { ctx.fillStyle=c; ctx.fillRect(x|0,y|0,w,h); }
+
+// Pixel-art filled ellipse (no anti-aliasing)
+function fillOval(cx,cy,rx,ry,c) {
+  ctx.fillStyle = c;
+  for (let dy = -ry; dy <= ry; dy++) {
+    const w = Math.round(rx * Math.sqrt(1 - (dy*dy)/(ry*ry)));
+    if (w > 0) ctx.fillRect((cx-w)|0, (cy+dy)|0, w*2, 1);
+  }
+}
+
+// Outlined ellipse
+function strokeOval(cx,cy,rx,ry,c) {
+  ctx.fillStyle = c;
+  for (let dy = -ry; dy <= ry; dy++) {
+    const w = Math.round(rx * Math.sqrt(1 - (dy*dy)/(ry*ry)));
+    if (w > 0) {
+      px(cx-w, cy+dy, c);
+      px(cx+w-1, cy+dy, c);
+    }
+  }
+  for (let dx = -rx; dx <= rx; dx++) {
+    const h = Math.round(ry * Math.sqrt(1 - (dx*dx)/(rx*rx)));
+    if (h > 0) {
+      px(cx+dx, cy-h, c);
+      px(cx+dx, cy+h-1, c);
+    }
+  }
+}
+
+// ===================== CHARACTER (scale: 1=normal, ~1.5=closeup) =====================
+function drawChar(cx, baseY, sc, pose, expr) {
+  const s = sc;
+  const B = Math.round(bob);
+
+  // Key measurements (in canvas pixels, scaled)
+  const headRx = Math.round(11 * s);
+  const headRy = Math.round(13 * s);
+  const headCX = cx;
+  const headCY = baseY - Math.round(58*s) + B;
+  const neckY = headCY + headRy;
+  const bodyTop = neckY + Math.round(3*s);
+  const bodyBot = bodyTop + Math.round(22*s);
+  const legBot = bodyBot + Math.round(22*s);
+
+  // 1. HAIR BEHIND
+  drawHairBehind(cx, headCY, headRx, headRy, s);
+
+  // 2. BODY
+  drawBody(cx, bodyTop, bodyBot, legBot, s, pose);
+
+  // 3. ARMS
+  drawArms(cx, bodyTop, s, pose);
+
+  // 4. HEAD/FACE
+  drawFace(headCX, headCY, headRx, headRy, s, expr);
+
+  // 5. HAIR FRONT
+  drawHairFront(cx, headCY, headRx, headRy, s);
+
+  // 6. GLASSES
+  drawGlasses(headCX, headCY, s, expr);
+
+  // 7. LANYARD + BADGE
+  drawLanyard(cx, neckY, bodyTop, s);
+
+  // 8. TROPHY
+  if (pose === 'holdtrophy') drawTrophy(cx, bodyTop + Math.round(6*s), s);
+  if (pose === 'raisetrophy') {
+    drawTrophy(cx + Math.round(14*s), headCY - Math.round(18*s), s);
+    drawSparkle(cx + Math.round(16*s), headCY - Math.round(24*s));
+  }
+
+  // 9. HEARTS for kiss
+  if (expr === 'kiss') drawHearts(cx + Math.round(16*s), headCY - Math.round(4*s));
+}
+
+function drawFace(cx, cy, rx, ry, s, expr) {
+  // Face oval - multiple layers for shading
+  fillOval(cx, cy, rx, ry, SK);
+  // Highlight on forehead
+  fillOval(cx, cy - Math.round(3*s), rx - Math.round(2*s), Math.round(5*s), SKL);
+  fillOval(cx - Math.round(1*s), cy - Math.round(5*s), Math.round(4*s), Math.round(3*s), SKH);
+  // Jaw shadow
+  fillOval(cx, cy + Math.round(4*s), rx - Math.round(1*s), Math.round(5*s), SKS);
+  // Chin
+  fillOval(cx, cy + Math.round(7*s), Math.round(5*s), Math.round(3*s), SK);
+  // Outline
+  strokeOval(cx, cy, rx+1, ry+1, OL);
+
+  // Cheek blush
+  fillOval(cx - Math.round(7*s), cy + Math.round(2*s), Math.round(3*s), Math.round(2*s), BL);
+  fillOval(cx + Math.round(7*s), cy + Math.round(2*s), Math.round(3*s), Math.round(2*s), BL);
+
+  // EYES
+  const ey = cy - Math.round(1*s);
+  const elx = cx - Math.round(5*s);  // left eye center
+  const erx = cx + Math.round(5*s);  // right eye center
+  const eRx = Math.round(3*s);
+  const eRy = Math.round(2.5*s);
+
+  if (isB && expr !== 'wink' && expr !== 'kiss') {
+    // Blinking - horizontal lines
+    hl(elx - eRx, ey, eRx*2, EP);
+    hl(erx - eRx, ey, eRx*2, EP);
+  } else if (expr === 'wink') {
+    // Left eye wink (closed line)
+    hl(elx - eRx, ey, eRx*2, EP);
+    // Right eye open
+    fillOval(erx, ey, eRx, eRy, EW);
+    fillOval(erx + Math.round(1*s), ey, Math.round(2*s), Math.round(2*s), EP);
+    px(erx, ey - Math.round(1*s), EH);
+    px(erx + Math.round(1*s), ey - Math.round(1*s), EH);
+    strokeOval(erx, ey, eRx+1, eRy+1, OL);
+  } else {
+    // Both eyes open
+    // Left
+    fillOval(elx, ey, eRx, eRy, EW);
+    fillOval(elx + Math.round(1*s), ey, Math.round(2*s), Math.round(2*s), EP);
+    px(elx, ey - Math.round(1*s), EH);
+    px(elx + Math.round(1*s), ey - Math.round(1*s), EH);
+    strokeOval(elx, ey, eRx+1, eRy+1, OL);
+    // Right
+    fillOval(erx, ey, eRx, eRy, EW);
+    fillOval(erx + Math.round(1*s), ey, Math.round(2*s), Math.round(2*s), EP);
+    px(erx, ey - Math.round(1*s), EH);
+    px(erx + Math.round(1*s), ey - Math.round(1*s), EH);
+    strokeOval(erx, ey, eRx+1, eRy+1, OL);
+  }
+
+  // Eyebrows
+  const eby = ey - Math.round(4*s);
+  hl(elx - Math.round(2*s), eby, Math.round(5*s), HRM);
+  hl(elx - Math.round(2*s), eby - 1, Math.round(4*s), HR);
+  hl(erx - Math.round(2*s), eby, Math.round(5*s), HRM);
+  hl(erx - Math.round(2*s), eby - 1, Math.round(4*s), HR);
+
+  // Nose
+  const ny = cy + Math.round(3*s);
+  px(cx, ny, SKS); px(cx+1, ny, SKD); px(cx, ny+1, SKS);
+  px(cx-1, ny+1, SKS);
+
+  // Mouth
+  const my = cy + Math.round(6*s);
+  if (expr === 'smile' || expr === 'handsface' || expr === 'wink') {
+    // Big smile with teeth
+    hl(cx - Math.round(3*s), my, Math.round(6*s), LP);
+    hl(cx - Math.round(2*s), my + 1, Math.round(5*s), LP);
+    // Teeth
+    hl(cx - Math.round(2*s), my, Math.round(4*s), WT);
+    // Lower lip
+    hl(cx - Math.round(2*s), my + 2, Math.round(4*s), LPD);
+  } else if (expr === 'serious') {
+    hl(cx - Math.round(2*s), my, Math.round(4*s), LP);
+    hl(cx - Math.round(1*s), my+1, Math.round(3*s), LPD);
+  } else if (expr === 'kiss') {
+    // Puckered lips
+    fillOval(cx + Math.round(1*s), my, Math.round(2*s), Math.round(2*s), LP);
+    fillOval(cx + Math.round(1*s), my+1, Math.round(1.5*s), Math.round(1.5*s), LPD);
+  } else {
+    // Default smile
+    hl(cx - Math.round(2*s), my, Math.round(5*s), LP);
+    hl(cx - Math.round(1*s), my+1, Math.round(3*s), LPD);
+  }
+}
+
+function drawGlasses(cx, cy, s, expr) {
+  const ey = cy - Math.round(1*s);
+  const elx = cx - Math.round(5*s);
+  const erx = cx + Math.round(5*s);
+  const gRx = Math.round(4*s);
+  const gRy = Math.round(3.5*s);
+
+  // Left lens frame
+  strokeOval(elx, ey, gRx, gRy, GF);
+  strokeOval(elx, ey, gRx+1, gRy+1, GF);
+  // Right lens frame
+  strokeOval(erx, ey, gRx, gRy, GF);
+  strokeOval(erx, ey, gRx+1, gRy+1, GF);
+  // Bridge
+  hl(elx + gRx, ey - Math.round(1*s), erx - elx - gRx*2, GF);
+  hl(elx + gRx, ey, erx - elx - gRx*2, GF);
+  // Temple arms (go to ears)
+  hl(elx - gRx - 1, ey - 1, Math.round(3*s), GF);
+  hl(erx + gRx - Math.round(2*s), ey - 1, Math.round(3*s), GF);
+}
+
+function drawHairBehind(cx, headCY, rx, ry, s) {
+  const startY = headCY - ry;
+  const endY = headCY + Math.round(45*s);
+  const topW = rx + Math.round(4*s);
+
+  // Hair mass behind head
+  fillOval(cx, headCY - Math.round(2*s), rx + Math.round(3*s), ry + Math.round(2*s), HR);
+  fillOval(cx, headCY - Math.round(3*s), rx + Math.round(2*s), ry, HRM);
+
+  // Flowing strands behind body
+  const strands = 18;
+  for (let i = 0; i < strands; i++) {
+    const baseX = cx - topW + (i / (strands-1)) * topW * 2;
+    const isEdge = i < 4 || i > strands - 5;
+    if (!isEdge) continue; // Only draw edge strands behind
+
+    for (let dy = 0; dy < Math.round(42*s); dy++) {
+      const wave = Math.sin(t * 0.03 + i * 0.7 + dy * 0.08) * (2 + dy * 0.04) * s;
+      const spread = (i < strands/2 ? -1 : 1) * dy * 0.12 * s;
+      const fx = baseX + wave + spread;
+      const fy = startY + Math.round(8*s) + dy;
+
+      // Color based on depth
+      let c = HR;
+      if (dy > Math.round(25*s)) c = HRM;
+      if (dy > Math.round(35*s)) c = HRH;
+      // Shine
+      if ((i === 2 || i === strands-3) && dy % Math.round(8*s) < Math.round(2*s)) c = HRS;
+
+      px(fx, fy, c);
+      px(fx+1, fy, c);
+      if (isEdge) px(fx+2, fy, c);
+    }
+  }
+}
+
+function drawHairFront(cx, headCY, rx, ry, s) {
+  // Top volume
+  fillOval(cx, headCY - ry + Math.round(2*s), rx + Math.round(2*s), Math.round(6*s), HR);
+  // Shine on top
+  fillOval(cx - Math.round(2*s), headCY - ry + Math.round(2*s), Math.round(4*s), Math.round(3*s), HRH);
+  fillOval(cx - Math.round(3*s), headCY - ry + Math.round(1*s), Math.round(2*s), Math.round(2*s), HRS);
+
+  // Side hair framing face
+  const sideLen = Math.round(18*s);
+  // Left side
+  for (let dy = 0; dy < sideLen; dy++) {
+    const wave = Math.sin(t * 0.03 + dy * 0.1) * 1.2 * s;
+    const fx = cx - rx - Math.round(2*s) + wave;
+    const fy = headCY - ry + Math.round(6*s) + dy;
+    let c = dy > Math.round(12*s) ? HRM : HR;
+    if (dy % Math.round(7*s) < Math.round(2*s)) c = HRH;
+    px(fx, fy, c); px(fx+1, fy, c); px(fx+2, fy, c);
+    px(fx+3, fy, HR);
+  }
+  // Right side
+  for (let dy = 0; dy < sideLen; dy++) {
+    const wave = Math.sin(t * 0.03 + dy * 0.1 + 2) * 1.2 * s;
+    const fx = cx + rx - Math.round(1*s) + wave;
+    const fy = headCY - ry + Math.round(6*s) + dy;
+    let c = dy > Math.round(12*s) ? HRM : HR;
+    if (dy % Math.round(7*s) < Math.round(2*s)) c = HRH;
+    px(fx, fy, HR); px(fx+1, fy, c); px(fx+2, fy, c); px(fx+3, fy, c);
+  }
+
+  // Bangs across forehead
+  const bangsY = headCY - ry + Math.round(4*s);
+  for (let i = 0; i < Math.round(8*s); i++) {
+    const bx = cx - Math.round(4*s) + i;
+    px(bx, bangsY, HR);
+    if (i < Math.round(3*s)) px(bx, bangsY+1, HR);
+    if (i > Math.round(5*s)) px(bx, bangsY+1, HR);
+  }
+  // Part in bangs
+  hl(cx - Math.round(1*s), bangsY, Math.round(2*s), SKH);
+}
+
+function drawBody(cx, top, bot, legBot, s, pose) {
+  const tw = Math.round(10*s);  // torso half-width at top
+  const bw = Math.round(11*s);  // torso half-width at bottom (hips)
+  const h = bot - top;
+
+  // Torso shape (trapezoid-ish, wider at hips)
+  for (let dy = 0; dy < h; dy++) {
+    const progress = dy / h;
+    const w = Math.round(tw + (bw - tw) * progress);
+    const c = (dy < Math.round(2*s)) ? SHL : SH;
+    hl(cx - w, top + dy, w * 2, c);
+    // Side highlight
+    px(cx - w + 1, top + dy, SHL);
+    px(cx + w - 2, top + dy, SHA);
+  }
+  // Outline torso
+  for (let dy = 0; dy < h; dy++) {
+    const progress = dy / h;
+    const w = Math.round(tw + (bw - tw) * progress);
+    px(cx - w - 1, top + dy, OL);
+    px(cx + w, top + dy, OL);
+  }
+  hl(cx - tw - 1, top - 1, tw * 2 + 2, OL); // top outline
+
+  // Neckline (V-shape)
+  const nv = Math.round(4*s);
+  for (let i = 0; i < nv; i++) {
+    const vw = nv - i;
+    hl(cx - vw, top + i, vw * 2, SK);
+  }
+
+  // Neck
+  bk(cx - Math.round(3*s), top - Math.round(3*s), Math.round(6*s), Math.round(3*s), SK);
+  bk(cx - Math.round(2*s), top - Math.round(3*s), Math.round(4*s), Math.round(2*s), SKL);
+
+  // Shirt accent lines
+  for (let i = Math.round(6*s); i < h; i += Math.round(5*s)) {
+    hl(cx - Math.round(3*s), top + i, Math.round(6*s), SHA);
+  }
+
+  // Pants
+  const pantH = legBot - bot;
+  for (let dy = 0; dy < pantH; dy++) {
+    const pw = Math.round(bw - dy * 0.1);
+    hl(cx - pw, bot + dy, pw * 2, PN);
+    px(cx - pw - 1, bot + dy, OL);
+    px(cx + pw, bot + dy, OL);
+    // Center split
+    if (dy > Math.round(4*s)) {
+      px(cx, bot + dy, OL);
+      px(cx - 1, bot + dy, PNL);
+      px(cx + 1, bot + dy, PNL);
+    }
+  }
+  // Pants highlight
+  for (let dy = 0; dy < pantH; dy += Math.round(3*s)) {
+    px(cx - Math.round(4*s), bot + dy, PNL);
+    px(cx + Math.round(4*s), bot + dy, PNL);
+  }
+
+  // Shoes
+  const shoeY = legBot;
+  const shoeW = Math.round(5*s);
+  // Left shoe
+  fillOval(cx - Math.round(5*s), shoeY + Math.round(1*s), shoeW, Math.round(2*s), SHO);
+  hl(cx - Math.round(5*s) - shoeW, shoeY + Math.round(2*s), shoeW*2, OL);
+  px(cx - Math.round(5*s) - Math.round(2*s), shoeY, SHOL);
+  // Right shoe
+  fillOval(cx + Math.round(5*s), shoeY + Math.round(1*s), shoeW, Math.round(2*s), SHO);
+  hl(cx + Math.round(5*s) - shoeW, shoeY + Math.round(2*s), shoeW*2, OL);
+  px(cx + Math.round(5*s) + Math.round(2*s), shoeY, SHOL);
+}
+
+function drawArms(cx, bodyTop, s, pose) {
+  const armLen = Math.round(18*s);
+  const armW = Math.round(3*s);
+
+  if (pose === 'holdtrophy') {
+    // Both arms angled inward (holding trophy)
+    const handY = bodyTop + Math.round(14*s);
+    // Left arm
+    for (let i = 0; i < armLen * 0.7; i++) {
+      const ax = cx - Math.round(10*s) + i * 0.3;
+      const ay = bodyTop + Math.round(2*s) + i;
+      const c = i < Math.round(3*s) ? SH : SK;
+      hl(ax|0, ay|0, armW, c);
+      px((ax-1)|0, ay|0, OL);
+    }
+    // Hand
+    fillOval(cx - Math.round(4*s), handY, Math.round(3*s), Math.round(2.5*s), SK);
+    strokeOval(cx - Math.round(4*s), handY, Math.round(3*s)+1, Math.round(2.5*s)+1, OL);
+    // Right arm
+    for (let i = 0; i < armLen * 0.7; i++) {
+      const ax = cx + Math.round(8*s) - i * 0.3;
+      const ay = bodyTop + Math.round(2*s) + i;
+      const c = i < Math.round(3*s) ? SH : SK;
+      hl(ax|0, ay|0, armW, c);
+      px((ax+armW)|0, ay|0, OL);
+    }
+    // Hand
+    fillOval(cx + Math.round(4*s), handY, Math.round(3*s), Math.round(2.5*s), SK);
+    strokeOval(cx + Math.round(4*s), handY, Math.round(3*s)+1, Math.round(2.5*s)+1, OL);
+
+  } else if (pose === 'raisetrophy') {
+    // Right arm raised up
+    for (let i = 0; i < armLen; i++) {
+      const ax = cx + Math.round(10*s) + i * 0.15;
+      const ay = bodyTop + Math.round(2*s) - i;
+      const c = i < Math.round(3*s) ? SH : SK;
+      hl(ax|0, ay|0, armW, c);
+      px((ax+armW)|0, ay|0, OL);
+    }
+    fillOval(cx + Math.round(13*s), bodyTop - armLen + Math.round(2*s), Math.round(3*s), Math.round(2.5*s), SK);
+    // Left arm down
+    for (let i = 0; i < armLen; i++) {
+      const ax = cx - Math.round(10*s) - Math.round(1*s);
+      const ay = bodyTop + Math.round(2*s) + i;
+      const c = i < Math.round(3*s) ? SH : SK;
+      hl(ax|0, ay|0, armW, c);
+      px((ax-1)|0, ay|0, OL);
+    }
+    fillOval(cx - Math.round(11*s), bodyTop + armLen + Math.round(2*s), Math.round(2.5*s), Math.round(2*s), SK);
+
+  } else if (pose === 'gestureright') {
+    // Right arm out to right
+    for (let i = 0; i < armLen; i++) {
+      const ax = cx + Math.round(10*s) + i * 0.6;
+      const ay = bodyTop + Math.round(6*s) + i * 0.3;
+      const c = i < Math.round(3*s) ? SH : SK;
+      hl(ax|0, ay|0, armW, c);
+      px((ax+armW)|0, ay|0, OL);
+      px((ax-1)|0, ay|0, OL);
+    }
+    // Hand open (gesture)
+    const hx = cx + Math.round(10*s) + armLen * 0.6;
+    const hy = bodyTop + Math.round(6*s) + armLen * 0.3;
+    fillOval(hx|0, hy|0, Math.round(3*s), Math.round(3*s), SK);
+    // Fingers
+    for (let f = 0; f < 4; f++) {
+      const fx = hx + Math.round(2*s) + f;
+      const fy = hy - Math.round(2*s) + f;
+      px(fx|0, fy|0, SKL); px(fx|0, (fy+1)|0, SK);
+    }
+    // Left arm down
+    for (let i = 0; i < armLen; i++) {
+      const ax = cx - Math.round(11*s);
+      const ay = bodyTop + Math.round(2*s) + i;
+      const c = i < Math.round(3*s) ? SH : SK;
+      hl(ax|0, ay|0, armW, c);
+      px((ax-1)|0, ay|0, OL);
+    }
+
+  } else if (pose === 'gestureleft') {
+    // Left arm out to left
+    for (let i = 0; i < armLen; i++) {
+      const ax = cx - Math.round(10*s) - i * 0.6 - armW;
+      const ay = bodyTop + Math.round(6*s) + i * 0.3;
+      const c = i < Math.round(3*s) ? SH : SK;
+      hl(ax|0, ay|0, armW, c);
+      px((ax-1)|0, ay|0, OL);
+    }
+    const hx = cx - Math.round(10*s) - armLen * 0.6 - armW;
+    const hy = bodyTop + Math.round(6*s) + armLen * 0.3;
+    fillOval(hx|0, hy|0, Math.round(3*s), Math.round(3*s), SK);
+    for (let f = 0; f < 4; f++) {
+      px((hx-Math.round(2*s)-f)|0, (hy-Math.round(2*s)+f)|0, SKL);
+    }
+    // Right arm down
+    for (let i = 0; i < armLen; i++) {
+      const ax = cx + Math.round(9*s);
+      const ay = bodyTop + Math.round(2*s) + i;
+      const c = i < Math.round(3*s) ? SH : SK;
+      hl(ax|0, ay|0, armW, c);
+      px((ax+armW)|0, ay|0, OL);
+    }
+
+  } else if (pose === 'headthink') {
+    // Right hand on chin/head
+    for (let i = 0; i < Math.round(12*s); i++) {
+      const ax = cx + Math.round(9*s) + i * 0.2;
+      const ay = bodyTop + Math.round(2*s) - i * 0.8;
+      hl(ax|0, ay|0, armW, i < Math.round(3*s) ? SH : SK);
+    }
+    // Hand near face
+    fillOval(cx + Math.round(12*s), bodyTop - Math.round(8*s), Math.round(3*s), Math.round(2.5*s), SK);
+    // Left arm down
+    for (let i = 0; i < armLen; i++) {
+      const ax = cx - Math.round(11*s);
+      const ay = bodyTop + Math.round(2*s) + i;
+      hl(ax|0, ay|0, armW, i < Math.round(3*s) ? SH : SK);
+      px((ax-1)|0, ay|0, OL);
+    }
+
+  } else if (pose === 'handsface') {
+    // Both hands near face
+    for (let i = 0; i < Math.round(10*s); i++) {
+      const lax = cx - Math.round(10*s) + i * 0.3;
+      const ray = cx + Math.round(8*s) - i * 0.3;
+      const ay = bodyTop + Math.round(2*s) - i * 0.6;
+      hl(lax|0, ay|0, armW, i < Math.round(3*s) ? SH : SK);
+      hl(ray|0, ay|0, armW, i < Math.round(3*s) ? SH : SK);
+    }
+    fillOval(cx - Math.round(7*s), bodyTop - Math.round(5*s), Math.round(3*s), Math.round(2.5*s), SK);
+    fillOval(cx + Math.round(7*s), bodyTop - Math.round(5*s), Math.round(3*s), Math.round(2.5*s), SK);
+
+  } else {
+    // Default: arms at sides
+    for (let i = 0; i < armLen; i++) {
+      const c = i < Math.round(3*s) ? SH : SK;
+      hl(cx - Math.round(11*s), bodyTop + Math.round(2*s) + i, armW, c);
+      px(cx - Math.round(11*s) - 1, bodyTop + Math.round(2*s) + i, OL);
+      hl(cx + Math.round(9*s), bodyTop + Math.round(2*s) + i, armW, c);
+      px(cx + Math.round(9*s) + armW, bodyTop + Math.round(2*s) + i, OL);
+    }
+    // Hands
+    fillOval(cx - Math.round(10*s), bodyTop + armLen + Math.round(2*s), Math.round(2.5*s), Math.round(2*s), SK);
+    fillOval(cx + Math.round(10*s), bodyTop + armLen + Math.round(2*s), Math.round(2.5*s), Math.round(2*s), SK);
+  }
+}
+
+function drawLanyard(cx, neckY, bodyTop, s) {
+  const ly = neckY + Math.round(1*s);
+  const by = bodyTop + Math.round(15*s);
+  // Left cord
+  for (let i = 0; i <= by - ly; i++) {
+    const lx = cx - Math.round(3*s) + (i / (by - ly)) * Math.round(2*s);
+    px(lx|0, ly + i, LY);
+    px((lx+1)|0, ly + i, LYD);
+  }
+  // Right cord
+  for (let i = 0; i <= by - ly; i++) {
+    const lx = cx + Math.round(2*s) - (i / (by - ly)) * Math.round(1*s);
+    px(lx|0, ly + i, LY);
+    px((lx+1)|0, ly + i, LYD);
+  }
+  // Badge
+  const bx = cx - Math.round(2*s);
+  bk(bx, by, Math.round(5*s), Math.round(6*s), BD);
+  bk(bx + 1, by + 1, Math.round(5*s) - 2, Math.round(6*s) - 2, BDL);
+  // Badge text
+  hl(bx + Math.round(1*s), by + Math.round(2*s), Math.round(3*s), BDW);
+  hl(bx + Math.round(1*s), by + Math.round(3*s), Math.round(2*s), BDW);
+  // Outline badge
+  vl(bx - 1, by, Math.round(6*s), OL);
+  vl(bx + Math.round(5*s), by, Math.round(6*s), OL);
+  hl(bx, by + Math.round(6*s), Math.round(5*s), OL);
+}
+
+function drawTrophy(tx, ty, s) {
+  const w = Math.round(4*s);
+  const cupH = Math.round(6*s);
+  const stemH = Math.round(5*s);
+  const baseW = Math.round(5*s);
+
+  // Diploma roll on top
+  bk(tx - w + Math.round(1*s), ty - Math.round(8*s), w*2 - Math.round(2*s), Math.round(3*s), TM);
+  bk(tx - w, ty - Math.round(8*s), Math.round(2*s), Math.round(3*s), TML);
+  bk(tx + w - Math.round(2*s), ty - Math.round(8*s), Math.round(2*s), Math.round(3*s), TML);
+  // Roll shadow
+  hl(tx - w + Math.round(2*s), ty - Math.round(6*s), w*2 - Math.round(4*s), TMD);
+
+  // Cup
+  bk(tx - w, ty - Math.round(5*s), w*2, cupH, GO);
+  // Handles
+  bk(tx - w - Math.round(2*s), ty - Math.round(4*s), Math.round(2*s), Math.round(3*s), GO);
+  bk(tx + w, ty - Math.round(4*s), Math.round(2*s), Math.round(3*s), GO);
+  // Cup inner
+  bk(tx - w + Math.round(2*s), ty - Math.round(4*s), w*2 - Math.round(4*s), cupH - Math.round(2*s), GOS);
+  // Shine
+  vl(tx - w + Math.round(1*s), ty - Math.round(4*s), Math.round(3*s), GOL);
+  px(tx - w + Math.round(1*s), ty - Math.round(5*s), GOH);
+
+  // Stem
+  bk(tx - Math.round(1*s), ty + Math.round(1*s), Math.round(3*s), stemH, GO);
+  bk(tx, ty + Math.round(1*s), Math.round(1*s), stemH, GOS);
+
+  // Base
+  bk(tx - baseW, ty + stemH + Math.round(1*s), baseW * 2, Math.round(2*s), GO);
+  hl(tx - baseW + Math.round(1*s), ty + stemH + Math.round(1*s), Math.round(3*s), GOL);
+  hl(tx - baseW, ty + stemH + Math.round(3*s), baseW * 2, OL);
+
+  // Outline
+  vl(tx - w - 1, ty - Math.round(5*s), cupH + 1, OL);
+  vl(tx + w, ty - Math.round(5*s), cupH + 1, OL);
+}
+
+function drawSparkle(sx, sy) {
+  const tt = t * 0.08;
+  const cols = [GOH, GOL, WT];
+  for (let i = 0; i < 6; i++) {
+    const b = Math.sin(tt + i * 1.2);
+    if (b > 0.2) {
+      const dx = Math.sin(tt * 0.7 + i * 2.3) * 6;
+      const dy = Math.cos(tt * 0.5 + i * 2.3) * 6;
+      px((sx+dx)|0, (sy+dy)|0, cols[i%3]);
+      if (b > 0.6) {
+        px((sx+dx+1)|0, (sy+dy)|0, cols[i%3]);
+        px((sx+dx)|0, (sy+dy+1)|0, cols[i%3]);
+      }
+    }
+  }
+}
+
+function drawHearts(hx, hy) {
+  const tt = t * 0.06;
+  drawOneHeart((hx + Math.sin(tt)*3)|0, (hy + Math.cos(tt)*2)|0);
+  drawOneHeart((hx + 8 + Math.sin(tt+1.5)*3)|0, (hy - 6 + Math.cos(tt+1.5)*2)|0);
+  drawOneHeart((hx + 4 + Math.sin(tt+3)*3)|0, (hy - 12 + Math.cos(tt+3)*2)|0);
+}
+function drawOneHeart(hx, hy) {
+  px(hx, hy, RD); px(hx+1, hy, RD); px(hx+3, hy, RD); px(hx+4, hy, RD);
+  hl(hx-1, hy+1, 7, RD);
+  hl(hx, hy+2, 5, RD);
+  hl(hx+1, hy+3, 3, RD);
+  px(hx+2, hy+4, RD);
+}
+
+function drawMicrophone(mx, my) {
+  // Mic head
+  fillOval(mx, my, 5, 7, '#333');
+  strokeOval(mx, my, 5, 7, '#222');
+  // Grill lines
+  for (let i = -5; i <= 5; i += 2) hl(mx-3, my+i, 6, '#444');
+  // Red dot
+  px(mx, my+2, RD);
+  // Shaft
+  bk(mx-1, my+7, 3, 24, '#444');
+  bk(mx, my+7, 1, 24, '#555');
+}
+
+// ===================== BACKGROUNDS =====================
+function drawStage(c1, c2) {
+  const g = ctx.createLinearGradient(0,0,0,GH);
+  g.addColorStop(0,c1); g.addColorStop(1,c2);
+  ctx.fillStyle = g; ctx.fillRect(0,0,GW,GH);
+  // Floor tiles
+  const fy = GH * 0.78;
+  for (let tx = 0; tx < GW; tx += 10) {
+    for (let ty = fy; ty < GH; ty += 10) {
+      ctx.fillStyle = ((tx/10+ty/10)&1) ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.08)';
+      ctx.fillRect(tx, ty, 10, 10);
+    }
+  }
+  ctx.fillStyle = 'rgba(255,240,180,0.1)';
+  ctx.fillRect(0, fy, GW, 2);
+}
+
+function drawBanner() {
+  bk(28,4,GW-56,28,'#0c3468');
+  bk(30,6,GW-60,24,'#1a5090');
+  ctx.fillStyle='#f0c040';
+  ctx.fillRect(28,4,GW-56,2); ctx.fillRect(28,30,GW-56,2);
+  ctx.fillRect(28,4,2,28); ctx.fillRect(GW-30,4,2,28);
+  ctx.font='7px monospace'; ctx.textAlign='center'; ctx.fillStyle='#f0c040';
+  ctx.fillText('INTERCOM REGIONAL',GW/2,18);
+  ctx.font='6px monospace';
+  ctx.fillText('★ 2026 ★',GW/2,28);
+  ctx.textAlign='left';
+}
+
+function drawViewfinder() {
+  ctx.strokeStyle='rgba(255,255,255,0.5)'; ctx.lineWidth=1.5;
+  [[14,24,14,14,24,14],[GW-24,14,GW-14,14,GW-14,24],
+   [14,GH-94,14,GH-84,24,GH-84],[GW-24,GH-84,GW-14,GH-84,GW-14,GH-94]].forEach(c=>{
+    ctx.beginPath(); ctx.moveTo(c[0],c[1]); ctx.lineTo(c[2],c[3]); ctx.lineTo(c[4],c[5]); ctx.stroke();
+  });
+  ctx.strokeStyle='rgba(255,255,255,0.3)'; ctx.lineWidth=0.5;
+  const ccx=GW/2,ccy=GH*0.4;
+  ctx.beginPath(); ctx.moveTo(ccx-8,ccy); ctx.lineTo(ccx+8,ccy);
+  ctx.moveTo(ccx,ccy-8); ctx.lineTo(ccx,ccy+8); ctx.stroke();
+  ctx.fillStyle='#e63946'; ctx.beginPath(); ctx.arc(GW-28,22,3,0,Math.PI*2); ctx.fill();
+  ctx.font='6px monospace'; ctx.fillText('REC',GW-22,25);
+  ctx.fillStyle='rgba(255,255,255,0.3)'; ctx.font='5px monospace';
+  ctx.fillText('f/2.8  1/125  ISO 400',14,GH-90);
+}
+
+function drawConfetti() {
+  for (let i=0;i<40;i++){
+    const fx=((Math.sin(i*37+t*0.018)*0.5+0.5)*GW)|0;
+    const fy=((i*13+t*0.6)%(GH*0.7))|0;
+    ctx.fillStyle=['#f0c040','#e63946','#4888cc','#2ecc71','#fff','#ff69b4','#ffa500'][i%7];
+    ctx.fillRect(fx,fy,2+(i%3),2+(i%2));
+  }
+}
+
+function drawBigSparkles(scx,scy,r) {
+  const tt=t*0.04;
+  for (let i=0;i<20;i++){
+    const a=tt+i*(Math.PI*2/20);
+    const d=r*(0.3+Math.sin(tt*2+i)*0.7);
+    const sx=scx+Math.cos(a)*d, sy=scy+Math.sin(a)*d;
+    const b=Math.sin(tt*3+i)*0.5+0.5;
+    if(b>0.25){
+      ctx.fillStyle=`rgba(255,240,180,${b*0.9})`;
+      ctx.fillRect(sx|0,sy|0,2,2);
+      if(b>0.65){ctx.fillRect((sx-1)|0,sy|0,4,1);ctx.fillRect(sx|0,(sy-1)|0,1,4);}
+    }
+  }
+}
+
+function drawSpotlightBg(scx,scy,r) {
+  const g=ctx.createRadialGradient(scx,scy,0,scx,scy,r);
+  g.addColorStop(0,'rgba(255,240,180,0.35)');
+  g.addColorStop(0.3,'rgba(255,240,180,0.1)');
+  g.addColorStop(0.7,'rgba(255,240,180,0.02)');
+  g.addColorStop(1,'rgba(0,0,0,0)');
+  ctx.fillStyle=g; ctx.fillRect(0,0,GW,GH);
+}
+
+function drawLiveOverlay() {
+  ctx.fillStyle='#e63946'; ctx.fillRect(0,0,GW,3);
+  bk(4,6,56,14,'#e63946');
+  ctx.fillStyle='#fff'; ctx.font='6px monospace'; ctx.fillText('● AO VIVO',8,16);
+}
+
+// ===================== SCENES =====================
+const scenes = [];
+let cur=0, typing=false, typText='', typIdx=0, typTmr=null, waitNext=false, musicOn=false;
+
+function build() {
+  scenes.length = 0;
+
+  scenes.push({type:'camera', draw:()=>{
+    drawStage('#0d1b2a','#1b2838'); drawBanner();
+    drawChar(120, 306, 2.2, 'holdtrophy', 'smile');
+    drawViewfinder();
+  }});
+
+  scenes.push({type:'photo', draw:()=>{
+    drawStage('#0d1b2a','#1b2838'); drawBanner();
+    drawChar(120, 306, 2.4, 'holdtrophy', 'smile');
+  }, sp:'📸 FOTÓGRAFO',
+  tx:'Incrível! Essa é a promessa de uma publicitária gigante do ramo que está prestes a conseguir mais conquistas, com mais um troféu de vários que um dia vai conquistar ainda! Que momento histórico pra registrar, parece que alguém aqui ainda tem um sucesso brilhante pela frente. Em cada sorriso estridente que se estende em diversas fotos desse sucesso em pessoa, é possível vislumbrar alguém surpreendente!'});
+
+  scenes.push({type:'photo', draw:()=>{
+    drawStage('#0d1b2a','#1e3a5f'); drawBanner(); drawConfetti();
+    drawChar(120, 306, 2.4, 'raisetrophy', 'smile');
+  }, sp:'📸 FOTÓGRAFO',
+  tx:'E É ISSO AÍ! Você acima de todos merece erguer esse troféu pro alto e ter em mente essas pequenas e até as grandes conquistas sendo parte dessa jornada incrível, parte de todo o seu esforço! Todo mundo vai conhecer um pouco de você, de cada noite em claro, cada pesquisa, cada revisão... e cada ansiedade que você passou e ainda passa. Tudo valeu a pena nesse exato momento, naquele momento que você subiu no palco sorridente. Você é desde que se conecebeu por gente alguém com potênciais incríveis, brilhando como nunca hoje em dia! E espero que sempre lembre dessas sensações quando você estiver ruminando na sua jornada.'});
+
+  scenes.push({type:'photo', draw:()=>{
+    drawStage('#1a0a2e','#2a1a3e'); drawBanner();
+    drawChar(120, 306, 2.4, 'default', 'kiss');
+  }, sp:'📸 FOTÓGRAFO',
+  tx:'Sim e essa MULHER bela, deve saber que mais momentos como estes vão aparecer. E quando aparecer, que você saia saltitando e fazendo uma dancinha de quadril, totalmente descontraída. Que fique cada vez mais ciente de que não está atrasada em seus objetivos, em sua carreira, em sua vida. E que se lembre que pra família, pros amigos, pros professores, podendo ser que pra alguns deles não signifique nada, mas pra todo mundo que acreditou nesse sonho é uma realização de te ver conseguindo cada vez o seu espaço. É a sensação epifânica como se os sonetos dos seus risos felizes fosse mais prazeroso ainda vindo de você.'});
+
+  scenes.push({type:'transition', draw:()=>{
+    ctx.fillStyle='#0a0a0a'; ctx.fillRect(0,0,GW,GH);
+    for(let y=0;y<GH;y+=4){if(Math.random()<0.3){ctx.fillStyle=`rgba(240,192,64,${Math.random()*0.15})`;ctx.fillRect(0,y,GW,2);}}
+    ctx.fillStyle='#f0c040'; ctx.font='8px "Press Start 2P",monospace'; ctx.textAlign='center';
+    ctx.fillText('🎤 ENTREVISTA',GW/2,GH/2-10);
+    ctx.fillStyle='#aaa'; ctx.font='6px monospace';
+    ctx.fillText('EXCLUSIVA',GW/2,GH/2+10);
+    ctx.textAlign='left';
+  }});
+
+  scenes.push({type:'interview', draw:()=>{
+    drawStage('#0d1b2a','#162840');
+    drawChar(130, 370, 3.2, 'gestureright', 'smile');
+    drawMicrophone(20, 170);
+    drawLiveOverlay();
+  }, sp:'🎤 ENTREVISTADORA',
+  tx:'Primeiramente, parabéns pela conquista incrível! Não é nada fácil você ter chegado até aqui. Certamente muitas pessoas ainda desconhecem os caminhos pra se destacar tanto, tal como estrategistas renomados. Toda essa jornada até chegar aqui, deve ter sido extremamente desgastante, certo? A gente sabe que não foi fácil, foram meses de dedicação, de pesquisa intensa... e certamente você se doou muito. E aqui será você em um certo dia, deixando marcas e ressoando seu nome em entrevistas.'});
+
+  scenes.push({type:'interview', draw:()=>{
+    drawStage('#0d1b2a','#162840');
+    drawChar(130, 370, 3.2, 'headthink', 'serious');
+    drawMicrophone(20, 170);
+    drawLiveOverlay();
+  }, sp:'🏆',
+  tx:'E é... é difícil até colocar em palavras, pra não dizer que é emocionante. Com certeza isso é o começo de vários portões maiores que se sucederão, que virão naturalmente. E esse projeto foi sem dúvidas um dos mais desafiadores que no fim, acabou dando tudo certo entre muitas incertezas no caminho, momentos em que você pensou em desistir, noites que eu ficava até tarde revisando cada detalhe e tendo problemas que até foram guardados pra si. Mas sempre veio aquela lembrança do porquê começou a fazer isso, lhe dnado um pouco de coragem pra continuar. Acho que persistência é a palavra que define tudo.'});
+
+  scenes.push({type:'interview', draw:()=>{
+    drawStage('#0d1b2a','#162840');
+    drawChar(130, 370, 3.2, 'gestureleft', 'smile');
+    drawMicrophone(20, 170);
+    drawLiveOverlay();
+  }, sp:'🏆',
+  tx:'Assim como o companheirismo de colegas que estiveram contigo até aqui, que vez ou outra foi até difícil de se conciliar. Mas assim como os lindos traços árabes que acompanham a delicadeza da sua frase, há uma palavra em árabe que te condiz e ela se chama "Zahir". Significa que é algo ou alguém que uma vez tocado ou visto se insere na memória de uma maneira praticamente infinita, sendo fixa. Ocupa o pensamento e nunca mais é esquecida, e espero que os professores que orientaram com tanta dedicação, amigos que estiveram nos maiores surtos de ansiedade, e dos que sempre acreditaram mesmo quando haviam duvidas... saiba que cada pedacinho disso é digno pra você.'});
+
+  scenes.push({type:'interview', draw:()=>{
+    drawStage('#0d1b2a','#162840');
+    drawChar(130, 370, 3.2, 'handsface', 'handsface');
+    drawMicrophone(20, 170);
+    drawLiveOverlay();
+  }, sp:'🏆',
+  tx:'Tem momentos que a gente não consegue conter. Não porque é fraco mas porque finalmente entende o peso do que carregou. Cada dúvida que você engoliu sozinha, cada noite que parecia não ter fim, cada vez que você quis desistir e não desistiu... tudo isso foi silenciosamente construindo quem você é agora. E agora, aqui, diante de tudo isso materializado num troféu, num sorriso, num palco você percebe: nada foi em vão. 🥹'});
+
+  scenes.push({type:'interview', draw:()=>{
+    drawStage('#0d1b2a','#162840');
+    drawChar(130, 370, 3.2, 'raisetrophy', 'smile');
+    drawMicrophone(20, 170);
+    drawLiveOverlay();
+  }, sp:'🏆 ',
+  tx:'Esse troféu aqui representa muito mais do que uma premiação. Os gregos tinham uma palavra que era "meraki" que significa colocar a alma, a criatividade e o amor em tudo que se faz. É exatamente isso que esse troféu representou de ti e não uma vitória fria ou algo artificial, mas tudo de você que foi derramado nesse caminho. Há uma outra palavra, em japa que é gambaru persistir com toda a sua alma que se tem, mesmo sem garantia de chegada. E você é o sinônimo dessas duas :]'});
+
+  scenes.push({type:'spotlight', draw:()=>{
+    ctx.fillStyle='#030308'; ctx.fillRect(0,0,GW,GH);
+    const fy=GH*0.78;
+    ctx.fillStyle='rgba(255,240,180,0.04)'; ctx.fillRect(0,fy,GW,GH-fy);
+    ctx.fillStyle='rgba(255,240,180,0.08)'; ctx.fillRect(0,fy,GW,2);
+    drawSpotlightBg(GW/2,GH*0.35,140);
+    drawChar(120, 310, 2.5, 'raisetrophy', 'smile');
+    drawBigSparkles(GW/2,GH*0.32,100);
+  }, sp:'✨ FIM',
+  tx:'Há pessoas que passam pelo mundo deixando uma marca sutil, quase imperceptível. E há pessoas que passam deixando feixes luminosos até cegantes. Você é do segundo tipo, e talvez ainda não saiba a dimensão disso. Existe uma palavra árabe que também combina contigo e se chama noor, que significa luz interior aquela que não depende de palcos nem troféus pra existir. Essa luz já estava em você muito antes do Intercom, muito antes de qualquer conquista. O que aconteceu foi só o mundo enxergando o que algumas pessoas já sabiam faz tempo. Que a sua jornada seja sempre maior que os seus medos e que suas expectativas, saiba que isso é só o comecinho de coisas maiores que vão vir na sua vida :]'});
+}
+
+// ===================== TYPING =====================
+const flash = document.getElementById('flash');
+const textBox = document.getElementById('textBox');
+const captureBtn = document.getElementById('captureBtn');
+const nextBtn = document.getElementById('nextBtn');
+const bgMusic = document.getElementById('bgMusic');
+
+function startTyping(text,cb){
+  textBox.querySelector('.dialogue').textContent='';
+  typText=text; typIdx=0; typing=true;
+  if(typTmr) clearInterval(typTmr);
+  typTmr=setInterval(()=>{
+    if(typIdx<typText.length){textBox.querySelector('.dialogue').textContent+=typText[typIdx++];textBox.scrollTop=textBox.scrollHeight;}
+    else{clearInterval(typTmr);typing=false;if(cb)cb();}
+  },55);
+}
+function skipTyping(){if(typing&&typTmr){clearInterval(typTmr);typing=false;textBox.querySelector('.dialogue').textContent=typText;textBox.scrollTop=textBox.scrollHeight;}}
+function doFlash(){flash.style.transition='none';flash.classList.add('active');setTimeout(()=>{flash.style.transition='opacity 0.5s ease-out';flash.classList.remove('active');},100);}
+
+function showScene(i){
+  cur=i; const sc=scenes[i];
+  textBox.style.display='none'; captureBtn.style.display='none';
+  nextBtn.style.display='none'; waitNext=false;
+  if(sc.type==='camera') captureBtn.style.display='block';
+  else if(sc.type==='transition') setTimeout(()=>showScene(cur+1),2000);
+  else if(sc.type==='photo'){doFlash();if(!musicOn){bgMusic.play().catch(()=>{});musicOn=true;}setTimeout(()=>showText(sc.sp,sc.tx),600);}
+  else if(sc.type==='interview') showText(sc.sp,sc.tx);
+  else if(sc.type==='spotlight'){doFlash();setTimeout(()=>showText(sc.sp,sc.tx),800);}
+}
+function showText(sp,tx){textBox.style.display='block';textBox.querySelector('.speaker').textContent=sp;startTyping(tx,()=>{if(cur<scenes.length-1){nextBtn.style.display='block';waitNext=true;}});}
+function advance(){if(typing){skipTyping();if(cur<scenes.length-1){nextBtn.style.display='block';waitNext=true;}return;}if(waitNext&&cur<scenes.length-1)showScene(cur+1);}
+
+captureBtn.addEventListener('click',e=>{e.preventDefault();if(cur===0)showScene(1);});
+captureBtn.addEventListener('touchend',e=>{e.preventDefault();if(cur===0)showScene(1);});
+nextBtn.addEventListener('click',e=>{e.preventDefault();advance();});
+nextBtn.addEventListener('touchend',e=>{e.preventDefault();advance();});
+textBox.addEventListener('click',()=>{if(typing){skipTyping();if(cur<scenes.length-1){nextBtn.style.display='block';waitNext=true;}}else advance();});
+
+document.getElementById('startBtn').addEventListener('click',()=>{
+  document.getElementById('startScreen').style.display='none';
+  build(); showScene(0); loop();
+});
+
+function loop(){tick();const sc=scenes[cur];if(sc)sc.draw();requestAnimationFrame(loop);}
+</script>
+</body>
+</html>
